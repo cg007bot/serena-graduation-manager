@@ -22,3 +22,5 @@ Para utilizar 2–3 dispositivos com lista partilhada e sincronização de prese
 
 ## Dados iniciais
 Os nomes foram carregados a partir da lista fornecida. Registos familiares permanecem como foram escritos. Padrinhos, Servos e o nome em falta na Mesa 8 permanecem pendentes de confirmação.
+
+Última actualização técnica: correcção da estrutura JSX da recepção e confirmação do nome Serena na lista de convidados.
