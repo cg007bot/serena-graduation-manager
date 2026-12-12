@@ -4,10 +4,10 @@ export type Guest = { id: string; name: string; tableId: number; arrived: boolea
 export type EventTable = { id: number; name: string }
 class SerenaDB extends Dexie {
   guests!: Table<Guest, string>
-  tables!: Table<EventTable, number>
+  eventTablesTable!: Table<EventTable, number>
   constructor() {
     super('serena-graduation')
-    this.version(1).stores({ guests: 'id, name, tableId, arrived, pendingSync', tables: 'id' })
+    this.version(1).stores({ guests: 'id, name, tableId, arrived, pendingSync', eventTablesTable: 'id' })
   }
 }
 export const db = new SerenaDB()
@@ -27,7 +27,7 @@ const initial: Array<[string, number]> = [
   ...['Tia mãezinha','Tia Zefa','Tia Hortência','T. Amélia','T. Joana','V. Laurinda','V. Elisa','(nome por confirmar)'].map(n => [n,8] as [string,number])
 ]
 export async function seedDatabase() {
-  await db.tables.bulkPut(eventTables)
+  await db.eventTablesTable.bulkPut(eventTables)
   if (await db.guests.count() === 0) {
     await db.guests.bulkAdd(initial.map(([name, tableId]) => ({
       id: crypto.randomUUID(), name, tableId, arrived: false, updatedAt: new Date().toISOString(), pendingSync: false
