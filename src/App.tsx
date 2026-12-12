@@ -37,7 +37,7 @@ export default function App() {
   }
   const exportCsv = () => {
     const rows = [['Nome','Mesa','Designação','Entrada'], ...guests.map(g => [g.name, String(g.tableId), eventTables.find(t => t.id === g.tableId)?.name ?? '', g.arrived ? 'Sim' : 'Não'])]
-    const csv = '\uFEFF' + rows.map(row => row.map(v => '"' + v.replaceAll('"','""') + '"').join(';')).join('\n')
+    const csv = '\uFEFF' + rows.map(row => row.map(v => '"' + v.replace(/"/g,'""') + '"').join(';')).join('\n')
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
     const a = document.createElement('a'); a.href = url; a.download = 'convidados-serena.csv'; a.click(); URL.revokeObjectURL(url)
   }
