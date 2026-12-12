@@ -1,0 +1,11 @@
+{
+  "name": "Graduação da Serena",
+  "short_name": "Serena",
+  "description": "Consulta de convidados e controlo de entradas.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101010",
+  "theme_color": "#101010",
+  "lang": "pt"
+}
