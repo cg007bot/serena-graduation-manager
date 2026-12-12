@@ -66,7 +66,27 @@ export default function App() {
         <div className="section-heading"><h2>Controlo de entrada</h2><p>Pesquise o convidado e confirme a sua chegada.</p></div>
         <div className="stats"><div><strong>{guests.length}</strong><span>Registos</span></div><div><strong>{totalArrived}</strong><span>Entradas</span></div><div><strong>{guests.length-totalArrived}</strong><span>Pendentes</span></div></div>
         <div className="searchbox"><Search size={20}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Nome do convidado..." aria-label="Pesquisar para recepção"/></div>
-        {query.trim() && <div className="results">{filtered.map(g=><article className="guest-card" key={g.id}><div><small>{g.arrived ? 'ENTRADA CONFIRMADA' : 'AGUARDA ENTRADA'}</small><h3>{g.name}</h3><p>Mesa {g.tableId} · {tableName(g.tableId)}</p></div><button className={g.arrived ? 'arrived-btn' : 'check-btn'} disabled={g.arrived} onClick={()=>confirmArrival(g)}>{g.arrived ? <><CheckCircle2 size={16}/> Já entrou</> : <><LogIn size={16}/> Confirmar</>}</button></article>))}</div>}
+        {query.trim() && (
+          <div className="results">
+            {filtered.map((g) => (
+              <article className="guest-card" key={g.id}>
+                <div>
+                  <small>{g.arrived ? 'ENTRADA CONFIRMADA' : 'AGUARDA ENTRADA'}</small>
+                  <h3>{g.name}</h3>
+                  <p>Mesa {g.tableId} · {tableName(g.tableId)}</p>
+                </div>
+                <button
+                  className={g.arrived ? 'arrived-btn' : 'check-btn'}
+                  disabled={g.arrived}
+                  onClick={() => confirmArrival(g)}
+                >
+                  {g.arrived ? <CheckCircle2 size={16} /> : <LogIn size={16} />}
+                  {g.arrived ? 'Já entrou' : 'Confirmar'}
+                </button>
+              </article>
+            ))}
+          </div>
+        )}
       </>}
       {view === 'gestao' && <>
         {!adminOpen || (adminOpen && adminPin !== 'serena-local-admin') ? <div className="admin-lock"><h2>Acesso à gestão</h2><p>Área reservada aos responsáveis.</p><input type="password" value={adminPin} onChange={e=>setAdminPin(e.target.value)} placeholder="Código local de demonstração"/><button className="primary" onClick={()=>{if(adminPin==='serena-local-admin')setNotice('Acesso local de demonstração. Configure autenticação antes de publicar.');else setNotice('Código incorrecto.')}}>Entrar</button><small>Pré-visualização local: código temporário <b>serena-local-admin</b>. Não publicar com este código.</small></div> : <><div className="section-heading"><h2>Gestão de convidados</h2><p>Adicione convidados e atribua uma mesa.</p></div><div className="form-row"><input value={newName} onChange={e=>setNewName(e.target.value)} placeholder="Nome do convidado"/><select value={newTable} onChange={e=>setNewTable(Number(e.target.value))}>{eventTables.map(t=><option key={t.id} value={t.id}>Mesa {t.id}</option>)}</select><button className="primary" onClick={addGuest}>Adicionar</button></div><div className="management-actions"><button onClick={exportCsv}><Download size={16}/> Exportar CSV</button><button onClick={refresh}><RotateCw size={16}/> Actualizar</button></div><div className="guest-list">{guests.map(g=><div key={g.id} className="list-row"><span>{g.name}</span><select value={g.tableId} onChange={async e=>{await db.guests.update(g.id,{tableId:Number(e.target.value),updatedAt:new Date().toISOString(),pendingSync:true});refresh()}}>{eventTables.map(t=><option value={t.id} key={t.id}>Mesa {t.id}</option>)}</select><button className="delete" onClick={async()=>{if(confirm('Remover este registo?')){await db.guests.delete(g.id);refresh()}}}>Remover</button></div>)}</div></>}
