@@ -33,14 +33,21 @@ export default function App() {
     const remote = (data ?? []).map((g: any) => ({ id: g.id, name: g.name, tableId: g.table_id, arrived: g.arrived, updatedAt: g.updated_at, pendingSync: false } as Guest))
     await db.transaction('rw', db.guests, async () => {
       const pending = await db.guests.filter(g => g.pendingSync === true).toArray()
+      const merged = remote.map(remoteGuest => {
+        const localPending = pending.find(p => p.id === remoteGuest.id)
+        return localPending?.arrived
+          ? { ...remoteGuest, arrived: true, pendingSync: true }
+          : remoteGuest
+      })
+      const pendingOnly = pending.filter(p => !remote.some(r => r.id === p.id))
       await db.guests.clear()
-      await db.guests.bulkPut([...remote, ...pending.filter(p => !remote.some(r => r.id === p.id))])
+      await db.guests.bulkPut([...merged, ...pendingOnly])
     })
     await refreshLocal()
   }, [refreshLocal])
 
   const syncPendingArrivals = useCallback(async () => {
-    if (!supabase || !navigator.onLine || !user) return
+    if (!supabase || !navigator.onLine) return
     const pending = await db.guests.filter(g => g.pendingSync === true && g.arrived).toArray()
     for (const guest of pending) {
       const { error } = await supabase.rpc('confirm_guest_arrival', { p_guest_id: guest.id })
@@ -52,11 +59,20 @@ export default function App() {
   const loadProfile = useCallback(async (currentUser: User | null) => {
     setUser(currentUser)
     if (!currentUser || !supabase) { setProfile(null); return }
+    try {
+      await cacheRemote()
+      await syncPendingArrivals()
+    } catch {
+      await refreshLocal()
+      setNotice('Sem ligação ao servidor. A usar os dados guardados neste dispositivo.')
+    }
     const { data, error } = await supabase.from('profiles').select('role,display_name').eq('user_id', currentUser.id).single()
-    if (error) { setProfile(null); setNotice('Não foi possível validar o perfil. Contacte o administrador.'); return }
+    if (error || !data || !['admin', 'reception'].includes(data.role)) {
+      setProfile(null)
+      setNotice('A lista está disponível, mas o perfil não foi validado. A gestão fica bloqueada; confirme o acesso de administrador.')
+      return
+    }
     setProfile(data as Profile)
-    try { await cacheRemote(); await syncPendingArrivals() }
-    catch { await refreshLocal(); setNotice('Sem ligação ao servidor. A usar os dados guardados neste dispositivo.') }
   }, [cacheRemote, refreshLocal, syncPendingArrivals])
 
   useEffect(() => {
