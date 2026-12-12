@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Search, Users, CheckCircle2, Wifi, WifiOff, Download, RotateCw, LogIn, LogOut, Armchair, Cloud, CloudOff } from 'lucide-react'
 import { createClient, type User } from '@supabase/supabase-js'
 import { db, eventTables, type Guest } from './db'
@@ -24,6 +24,8 @@ export default function App() {
   const [newTable, setNewTable] = useState(3)
   const [notice, setNotice] = useState('')
   const [cloudBusy, setCloudBusy] = useState(false)
+  const [testingServer, setTestingServer] = useState(false)
+  const syncLock = useRef(false)
 
   const refreshLocal = useCallback(async () => setGuests(await db.guests.orderBy('name').toArray()), [])
   const cacheRemote = useCallback(async () => {
@@ -47,29 +49,42 @@ export default function App() {
   }, [refreshLocal])
 
   const syncPendingArrivals = useCallback(async () => {
-    if (!supabase || !navigator.onLine) return
-    const pending = await db.guests.filter(g => g.pendingSync === true && g.arrived).toArray()
-    for (const guest of pending) {
-      const { error } = await supabase.rpc('confirm_guest_arrival', { p_guest_id: guest.id })
-      if (!error) await db.guests.update(guest.id, { pendingSync: false })
+    if (!supabase || !navigator.onLine || syncLock.current) return
+    syncLock.current = true
+    try {
+      const pending = await db.guests.filter(g => g.pendingSync === true && g.arrived).toArray()
+      for (const guest of pending) {
+        const { error } = await supabase.rpc('confirm_guest_arrival', { p_guest_id: guest.id })
+        if (!error) await db.guests.update(guest.id, { pendingSync: false })
+      }
+    } finally {
+      syncLock.current = false
     }
-    await cacheRemote()
-  }, [user, cacheRemote])
+  }, [])
 
   const loadProfile = useCallback(async (currentUser: User | null) => {
     setUser(currentUser)
     if (!currentUser || !supabase) { setProfile(null); return }
     try {
-      await cacheRemote()
       await syncPendingArrivals()
+      await cacheRemote()
     } catch {
       await refreshLocal()
       setNotice('Sem ligação ao servidor. A usar os dados guardados neste dispositivo.')
     }
     const { data, error } = await supabase.from('profiles').select('role,display_name').eq('user_id', currentUser.id).single()
-    if (error || !data || !['admin', 'reception'].includes(data.role)) {
+    if (error) {
       setProfile(null)
-      setNotice('A lista está disponível, mas o perfil não foi validado. A gestão fica bloqueada; confirme o acesso de administrador.')
+      if (error.code === 'PGRST116') {
+        setNotice('A conta iniciou sessão, mas não tem perfil registado. A gestão fica bloqueada.')
+      } else {
+        setNotice('Não foi possível validar o perfil por falha de comunicação com o servidor. Host: ' + new URL(supabaseUrl!).host + '. ' + error.message)
+      }
+      return
+    }
+    if (!data || !['admin', 'reception'].includes(data.role)) {
+      setProfile(null)
+      setNotice('O perfil da conta não tem uma função válida. A gestão fica bloqueada.')
       return
     }
     setProfile(data as Profile)
@@ -85,11 +100,27 @@ export default function App() {
   }, [refreshLocal, loadProfile])
 
   useEffect(() => {
-    const on = () => { setOnline(true); if (user) void syncPendingArrivals().catch(() => setNotice('A sincronização será tentada novamente.')) }
+    const on = () => { setOnline(true); if (user) void syncPendingArrivals().then(() => cacheRemote()).catch(() => setNotice('A sincronização será tentada novamente.')) }
     const off = () => setOnline(false)
     window.addEventListener('online', on); window.addEventListener('offline', off)
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off) }
-  }, [user, syncPendingArrivals])
+  }, [user, syncPendingArrivals, cacheRemote])
+
+  const testServer = async () => {
+    if (!supabase || !supabaseUrl) { setNotice('Configuração Supabase em falta.'); return }
+    setTestingServer(true)
+    const host = new URL(supabaseUrl).host
+    try {
+      const { error } = await supabase.from('event_tables').select('id').limit(1)
+      if (error) setNotice('Servidor respondeu, mas a consulta de teste falhou. Host: ' + host + '. ' + error.message)
+      else setNotice('Ligação ao Supabase confirmada. Host: ' + host + '. A leitura de teste funcionou.')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setNotice('Falha de comunicação com o Supabase. Host: ' + host + '. ' + message)
+    } finally {
+      setTestingServer(false)
+    }
+  }
 
   const filtered = useMemo(() => {
     const q = query.trim().toLocaleLowerCase('pt')
@@ -174,6 +205,7 @@ export default function App() {
       {view === 'recepcao' && <>
         <div className="section-heading"><h2>Controlo de entrada</h2><p>Pesquise o convidado e confirme a sua chegada.</p></div>
         <div className="stats"><div><strong>{guests.length}</strong><span>Registos</span></div><div><strong>{totalArrived}</strong><span>Entradas</span></div><div><strong>{guests.length-totalArrived}</strong><span>Pendentes</span></div></div>
+        <button className="management-actions" disabled={testingServer} onClick={() => void testServer()}>{testingServer ? 'A testar servidor…' : 'Testar ligação ao servidor'}</button>
         <div className="searchbox"><Search size={20}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Nome do convidado..." aria-label="Pesquisar para recepção"/></div>
         {query.trim() && <div className="results">{filtered.map(g=><article className="guest-card" key={g.id}><div><small>{g.arrived ? 'ENTRADA CONFIRMADA' : 'AGUARDA ENTRADA'}</small><h3>{g.name}</h3><p>Mesa {g.tableId} · {tableName(g.tableId)}</p></div><button className={g.arrived ? 'arrived-btn' : 'check-btn'} disabled={g.arrived} onClick={() => void confirmArrival(g)}>{g.arrived ? <CheckCircle2 size={16}/> : <LogIn size={16}/>} {g.arrived ? 'Já entrou' : 'Confirmar'}</button></article>)}</div>}
       </>}
